@@ -52,7 +52,7 @@ export type AccessiblePdfMessages = {
 export type LocaleCode = 'en' | 'tr';
 
 export const en: AccessiblePdfMessages = {
-  loadingPdf: 'Loading PDF',
+  loadingPdf: 'Document loading',
   pdfUnavailable: 'PDF viewer unavailable',
   fallbackTitle: 'PDF document',
   accessibleLabel: '{title}. Accessible PDF. Double tap to read the document.',
@@ -60,7 +60,7 @@ export const en: AccessiblePdfMessages = {
   doubleTapToRead: 'Double tap to read the document',
   notAccessibleLabel: '{title}. This PDF is not accessible.',
   readingModePrefix: 'Reading mode. {pageCount} pages.',
-  readingModeHint: 'Reading mode. Swipe to move through the document.',
+  readingModeHint: 'Reading mode. Swipe right or left for the next paragraph.',
   pageOf: 'Page {page} of {pageCount}',
   imageFallback: 'Image',
   imageWithAlt: 'Image. {alt}',
@@ -84,7 +84,7 @@ export const en: AccessiblePdfMessages = {
 };
 
 export const tr: AccessiblePdfMessages = {
-  loadingPdf: 'PDF yükleniyor',
+  loadingPdf: 'Döküman yükleniyor',
   pdfUnavailable: 'PDF görüntüleyici kullanılamıyor',
   fallbackTitle: 'PDF belgesi',
   accessibleLabel:
@@ -93,7 +93,7 @@ export const tr: AccessiblePdfMessages = {
   doubleTapToRead: 'Belgeyi okumak için çift dokunun',
   notAccessibleLabel: '{title}. Bu PDF erişilebilir değil.',
   readingModePrefix: 'Okuma modu. {pageCount} sayfa.',
-  readingModeHint: 'Okuma modu. Belgede gezinmek için kaydırın.',
+  readingModeHint: 'Okuma modu. Sonraki paragraf için sağa veya sola kaydırın.',
   pageOf: 'Sayfa {page} / {pageCount}',
   imageFallback: 'Görsel',
   imageWithAlt: 'Görsel. {alt}',

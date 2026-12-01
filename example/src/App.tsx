@@ -4,6 +4,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
   BackHandler,
@@ -20,6 +21,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   PdfViewer,
+  resolveMessages,
   type LocaleCode,
   type PdfSource,
 } from 'react-native-accessible-pdf';
@@ -49,13 +51,6 @@ const ACCESSIBLE_PDF_URL =
 
 const BUILTIN_PDFS: DemoPdf[] = [
   {
-    id: 'kvkk-official-remote',
-    title: 'Official KVKK publication (remote)',
-    description:
-      'Linked from kvkk.gov.tr — not bundled; public educational PDF',
-    uri: 'https://www.kvkk.gov.tr/yayinlar/K%C4%B0%C5%9E%C4%B0SEL%20VER%C4%B0LER%C4%B0N%20KORUNMASI%20KANUNU%20VE%20UYGULAMASI.pdf',
-  },
-  {
     id: 'pdfreactor-accessibility-url',
     title: 'Tagged accessibility sample (URL)',
     description: 'PDFreactor tagged / accessible PDF',
@@ -69,7 +64,7 @@ const BUILTIN_PDFS: DemoPdf[] = [
   },
   {
     id: 'custom-pdf',
-    title: 'Erişilebilir PDF',
+    title: 'Erişilebilir PDF (TR)',
     description: 'Project-owned tagged sample',
     module: erisilebilirPdf,
   },
@@ -127,6 +122,7 @@ function AppContent() {
   const [urlDraft, setUrlDraft] = useState('');
 
   const pdfList = useMemo(() => [...customPdfs, ...BUILTIN_PDFS], [customPdfs]);
+  const uiMessages = useMemo(() => resolveMessages(locale), [locale]);
 
   useEffect(() => {
     if (!selected) {
@@ -144,6 +140,13 @@ function AppContent() {
 
     return () => subscription.remove();
   }, [selected]);
+
+  useEffect(() => {
+    if (!resolving) {
+      return;
+    }
+    AccessibilityInfo.announceForAccessibility(uiMessages.loadingPdf);
+  }, [resolving, uiMessages.loadingPdf]);
 
   useEffect(() => {
     let cancelled = false;
@@ -353,11 +356,20 @@ function AppContent() {
         >
           {status}
         </Text>
-        <View style={styles.viewer} accessibilityViewIsModal>
+        {/* Do not set accessibilityViewIsModal — TalkBack/VoiceOver must reach List/Back. */}
+        <View style={styles.viewer}>
           {resolving || !source ? (
-            <View style={styles.loading}>
+            <View
+              style={styles.loading}
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={uiMessages.loadingPdf}
+              accessibilityLiveRegion="polite"
+            >
               <ActivityIndicator size="large" color="#0b57d0" />
-              <Text style={styles.loadingText}>Preparing PDF…</Text>
+              <Text style={styles.loadingText} accessible={false}>
+                {uiMessages.loadingPdf}…
+              </Text>
             </View>
           ) : (
             <PdfViewer
@@ -368,10 +380,12 @@ function AppContent() {
               onError={onError}
               onAccessibilityChanged={onAccessibilityChanged}
               renderActivityIndicator={() => (
-                <View style={styles.loading}>
+                <>
                   <ActivityIndicator size="large" color="#0b57d0" />
-                  <Text style={styles.loadingText}>Loading PDF…</Text>
-                </View>
+                  <Text style={styles.loadingText} accessible={false}>
+                    {uiMessages.loadingPdf}…
+                  </Text>
+                </>
               )}
             />
           )}

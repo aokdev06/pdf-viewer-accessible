@@ -22,7 +22,7 @@ class MessageTemplatesTest {
   @Test
   fun defaultEnMessages_matchEnglishCopy() {
     val messages = defaultEnMessages()
-    assertEquals("Loading PDF", messages.loadingPdf)
+    assertEquals("Document loading", messages.loadingPdf)
     assertEquals("{title}. This PDF is not accessible.", messages.notAccessibleLabel)
   }
 }

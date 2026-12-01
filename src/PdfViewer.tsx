@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   StyleSheet,
   View,
@@ -102,6 +103,14 @@ export function PdfViewer({
     setLoading(true);
   }, [key]);
 
+  // Announce as soon as the loading overlay appears (TalkBack / VoiceOver).
+  useEffect(() => {
+    if (!loading) {
+      return;
+    }
+    AccessibilityInfo.announceForAccessibility(resolvedMessages.loadingPdf);
+  }, [loading, key, resolvedMessages.loadingPdf]);
+
   const handlePageChanged = useCallback(
     (page: number, numberOfPages: number) => {
       setLoading(false);
@@ -138,7 +147,14 @@ export function PdfViewer({
   );
 
   return (
-    <View style={[styles.container, style]}>
+    // Keep the RN wrapper out of the a11y tree so native gateway / reading
+    // blocks (VoiceOver swipe targets) are reachable — same idea as Android
+    // importantForAccessibility on the host view.
+    <View
+      style={[styles.container, style]}
+      accessible={false}
+      importantForAccessibility="yes"
+    >
       <AccessiblePdfView
         source={source}
         messages={resolvedMessages}
@@ -148,17 +164,18 @@ export function PdfViewer({
         onError={onErrorCallback}
         onAccessibilityChanged={onAccessibilityChangedCallback}
       />
-      {loading
-        ? (renderActivityIndicator?.() ?? (
-            <View
-              style={styles.loading}
-              accessibilityLabel={resolvedMessages.loadingPdf}
-              accessibilityRole="progressbar"
-            >
-              <ActivityIndicator size="large" />
-            </View>
-          ))
-        : null}
+      {loading ? (
+        <View
+          style={styles.loading}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={resolvedMessages.loadingPdf}
+          accessibilityLiveRegion="polite"
+          importantForAccessibility="yes"
+        >
+          {renderActivityIndicator?.() ?? <ActivityIndicator size="large" />}
+        </View>
+      ) : null}
     </View>
   );
 }

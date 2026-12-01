@@ -131,11 +131,10 @@ Exported helpers: `en`, `tr`, `resolveMessages`, `formatMessage`.
 
 The example app ships:
 
-| Sample                           | Distribution         | Notes                                                                                        |
-| -------------------------------- | -------------------- | -------------------------------------------------------------------------------------------- |
-| PDFreactor accessibility demo    | Bundled + remote URL | Public vendor sample for tagged PDF testing                                                  |
-| Project-owned “Erişilebilir PDF” | Bundled              | Small tagged sample owned by this project                                                    |
-| Official KVKK publication        | **Remote link only** | Linked from [kvkk.gov.tr](https://www.kvkk.gov.tr); **not** redistributed in this repository |
+| Sample                           | Distribution         | Notes                                       |
+| -------------------------------- | -------------------- | ------------------------------------------- |
+| PDFreactor accessibility demo    | Bundled + remote URL | Public vendor sample for tagged PDF testing |
+| Project-owned “Erişilebilir PDF” | Bundled              | Small tagged sample owned by this project   |
 
 Do not bundle third-party branded PDFs (for example internal corporate hosts) when publishing this package.
 

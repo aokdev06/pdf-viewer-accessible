@@ -36,6 +36,20 @@ class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {
 
   override func bundleURL() -> URL? {
 #if DEBUG
+    // Prefer an embedded bundle when present (local FORCE_BUNDLING via .xcode.env.local).
+    if let embedded = Bundle.main.url(forResource: "main", withExtension: "jsbundle") {
+      return embedded
+    }
+    // Metro: optional RCT_METRO_HOST / Dev Settings jsLocation, else RN host discovery.
+    if let host = ProcessInfo.processInfo.environment["RCT_METRO_HOST"], !host.isEmpty {
+      return RCTBundleURLProvider.jsBundleURL(
+        forBundleRoot: ".expo/.virtual-metro-entry",
+        packagerHost: host,
+        enableDev: true,
+        enableMinification: false,
+        inlineSourceMap: false
+      )
+    }
     return RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: ".expo/.virtual-metro-entry")
 #else
     return Bundle.main.url(forResource: "main", withExtension: "jsbundle")

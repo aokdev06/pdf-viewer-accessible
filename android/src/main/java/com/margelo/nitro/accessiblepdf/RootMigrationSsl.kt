@@ -33,7 +33,7 @@ import javax.net.ssl.X509TrustManager
  * (e.g. GlobalSign R3 / USERTrust) via the public cross-certificate bridge
  * that CAs publish for older clients.
  *
- * Many servers (e.g. kvkk.gov.tr) send only the leaf. Android also blocks
+ * Many servers send only the leaf. Android also blocks
  * cleartext AIA downloads by default, so the common R46 intermediates and
  * cross-certificates are embedded as a fallback — still validated against the
  * system trust store.

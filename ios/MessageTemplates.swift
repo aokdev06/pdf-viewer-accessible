@@ -4,7 +4,7 @@ enum MessageTemplates {
   /// English defaults matching `src/messages.ts` `en` preset.
   static func defaultEn() -> AccessiblePdfMessages {
     AccessiblePdfMessages(
-      loadingPdf: "Loading PDF",
+      loadingPdf: "Document loading",
       pdfUnavailable: "PDF viewer unavailable",
       fallbackTitle: "PDF document",
       accessibleLabel: "{title}. Accessible PDF. Double tap to read the document.",
@@ -12,7 +12,8 @@ enum MessageTemplates {
       doubleTapToRead: "Double tap to read the document",
       notAccessibleLabel: "{title}. This PDF is not accessible.",
       readingModePrefix: "Reading mode. {pageCount} pages.",
-      readingModeHint: "Reading mode. Swipe to move through the document.",
+      readingModeHint:
+        "Reading mode. Swipe right or left for the next paragraph.",
       pageOf: "Page {page} of {pageCount}",
       imageFallback: "Image",
       imageWithAlt: "Image. {alt}",

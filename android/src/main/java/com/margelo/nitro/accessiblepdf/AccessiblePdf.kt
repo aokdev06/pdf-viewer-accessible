@@ -1043,6 +1043,10 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
   override var source: PdfSource
     get() = _source
     set(value) {
+      // Same document re-pushed from JS must not reload (would exit reading mode).
+      if (_source.uri == value.uri && _source.base64 == value.base64) {
+        return
+      }
       _source = value
       scheduleLoad()
     }
