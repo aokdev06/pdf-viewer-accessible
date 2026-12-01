@@ -1,0 +1,23 @@
+{
+  "cxxNamespace": ["accessiblepdf"],
+  "ios": {
+    "iosModuleName": "AccessiblePdf"
+  },
+  "android": {
+    "androidNamespace": ["accessiblepdf"],
+    "androidCxxLibName": "accessiblepdf"
+  },
+  "autolinking": {
+    "AccessiblePdf": {
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridAccessiblePdf"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridAccessiblePdf"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules"]
+}
