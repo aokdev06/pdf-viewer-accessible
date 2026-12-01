@@ -5,15 +5,15 @@ Accessible PDF viewer for React Native (iOS & Android). Built as a **Nitro View*
 Most React Native PDF viewers paint pages as bitmaps, so VoiceOver and TalkBack cannot read the document. This library keeps a full visual render **and** exposes reading-order content when the PDF is tagged and/or has extractable text.
 
 <p align="center">
-  <img src="docs/images/demo-list.png" alt="Example app demo PDF list" width="220" />
+  <img src="https://raw.githubusercontent.com/aokdev06/pdf-viewer-accessible/main/docs/images/demo-list.png" alt="Example app demo PDF list" width="220" />
   &nbsp;
-  <img src="docs/images/accessible-badge.png" alt="Accessible badge on a loaded PDF" width="220" />
+  <img src="https://raw.githubusercontent.com/aokdev06/pdf-viewer-accessible/main/docs/images/accessible-badge.png" alt="Accessible badge on a loaded PDF" width="220" />
 </p>
 
 <p align="center">
-  <img src="docs/images/reading-mode.png" alt="Reading mode with paragraph focus targets" width="220" />
+  <img src="https://raw.githubusercontent.com/aokdev06/pdf-viewer-accessible/main/docs/images/reading-mode.png" alt="Reading mode with paragraph focus targets" width="220" />
   &nbsp;
-  <img src="docs/images/table-focus.png" alt="Table rows exposed as screen-reader nodes" width="220" />
+  <img src="https://raw.githubusercontent.com/aokdev06/pdf-viewer-accessible/main/docs/images/table-focus.png" alt="Table rows exposed as screen-reader nodes" width="220" />
 </p>
 
 ## Minimum requirements
