@@ -37,6 +37,17 @@ yarn add react-native-accessible-pdf react-native-nitro-modules
 
 Rebuild the native app after install (`npx pod-install` on iOS, Gradle sync on Android).
 
+### Integrating into an existing app
+
+| Step | What to do |
+| ---- | ---------- |
+| New Architecture | Fabric / New Arch must be **on** (`newArchEnabled=true` on Android; iOS New Arch build). |
+| Peer package | Install `react-native-nitro-modules` alongside this library (autolinking). |
+| Native rebuild | After adding either package, run a full native rebuild (`pod-install` + iOS build; Android Gradle sync / rebuild). Expo Go is not supported — use a development build / prebuild. |
+| SDK floors | Android `minSdkVersion` ≥ **24**; iOS deployment target ≥ **15.1**. |
+| Remote PDFs | Android apps need the usual `INTERNET` permission. iOS uses normal App Transport Security (HTTPS or your existing ATS exceptions). |
+| Android minify / R8 | If `minifyEnabled` is true in release, **no app-side ProGuard edits are required**. This package ships `consumer-rules.pro` (Nitro HybridView / JNI + pdfbox-android keep rules); Gradle applies them via `consumerProguardFiles`. |
+
 ## Usage
 
 ### Basic
