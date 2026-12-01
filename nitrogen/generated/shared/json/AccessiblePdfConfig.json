@@ -1,0 +1,14 @@
+{
+  "uiViewClassName": "AccessiblePdf",
+  "supportsRawText": false,
+  "bubblingEventTypes": {},
+  "directEventTypes": {},
+  "validAttributes": {
+    "source": true,
+    "messages": true,
+    "onPageChanged": true,
+    "onError": true,
+    "onAccessibilityChanged": true,
+    "hybridRef": true
+  }
+}
