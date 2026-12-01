@@ -76,6 +76,15 @@ namespace margelo::nitro::accessiblepdf {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JAccessiblePdfMessages> /* messages */)>("setMessages");
     method(_javaPart, JAccessiblePdfMessages::fromCpp(messages));
   }
+  bool JHybridAccessiblePdfSpec::getEnableDoubleTapZoom() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jboolean()>("getEnableDoubleTapZoom");
+    auto __result = method(_javaPart);
+    return static_cast<bool>(__result);
+  }
+  void JHybridAccessiblePdfSpec::setEnableDoubleTapZoom(bool enableDoubleTapZoom) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jboolean /* enableDoubleTapZoom */)>("setEnableDoubleTapZoom");
+    method(_javaPart, enableDoubleTapZoom);
+  }
   std::optional<std::function<void(double /* page */, double /* numberOfPages */)>> JHybridAccessiblePdfSpec::getOnPageChanged() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_double_double::javaobject>()>("getOnPageChanged_cxx");
     auto __result = method(_javaPart);

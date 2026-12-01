@@ -1,19 +1,23 @@
 package com.margelo.nitro.accessiblepdf
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
-import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.util.Log
+import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.widget.OverScroller
@@ -23,14 +27,17 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
 import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.uimanager.ThemedReactContext
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.rendering.ImageType
+import com.tom_roush.pdfbox.rendering.PDFRenderer
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.security.cert.CertPathValidatorException
 import java.util.concurrent.Executors
 import javax.net.ssl.SSLHandshakeException
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -42,14 +49,26 @@ import kotlin.math.roundToInt
  * per-paragraph virtual accessibility nodes so TalkBack can move through the text.
  */
 private class PdfPagesView(context: android.content.Context) : View(context) {
+  private companion object {
+    const val MIN_ZOOM = 1f
+    const val MAX_ZOOM = 4f
+    const val DOUBLE_TAP_ZOOM = 2f
+    const val ZOOM_ANIM_MS = 280L
+  }
+
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
   private val scroller = OverScroller(context)
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private var velocityTracker: VelocityTracker? = null
+  private var lastX = 0f
   private var lastY = 0f
   private var dragging = false
+  private var scaling = false
+  private var scrollOffsetX = 0
   private var scrollOffset = 0
   private var contentHeight = 0
+  private var zoomScale = MIN_ZOOM
+  private var zoomAnimator: ValueAnimator? = null
   private var pages: List<Bitmap> = emptyList()
   private var pageHeights: IntArray = IntArray(0)
   private var textBlocks: List<PdfTextBlock> = emptyList()
@@ -61,7 +80,95 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
   private var lastEmittedPage: Int = -1
   private var readingDelegate: ReadingModeDelegate? = null
   var messages: AccessiblePdfMessages = defaultEnMessages()
+  var enableDoubleTapZoom: Boolean = true
   var onVisiblePageChanged: ((page: Int, numberOfPages: Int) -> Unit)? = null
+
+  private val scaleDetector =
+    ScaleGestureDetector(
+      context,
+      object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+          // Pinch only — quick-scale (double-tap drag) is disabled on the detector.
+          if (isTouchExplorationEnabled() || pages.isEmpty()) return false
+          if (zoomAnimator?.isRunning == true) return false
+          cancelZoomAnimation()
+          scaling = true
+          dragging = false
+          scroller.forceFinished(true)
+          parent?.requestDisallowInterceptTouchEvent(true)
+          return true
+        }
+
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+          if (!scaling) return false
+          val factor = detector.scaleFactor
+          if (!factor.isFinite() || factor <= 0f) return false
+          applyZoom(
+            detector.focusX,
+            detector.focusY,
+            currentZoom() * factor,
+            emitPage = false,
+          )
+          return true
+        }
+
+        override fun onScaleEnd(detector: ScaleGestureDetector) {
+          scaling = false
+          // Snap tiny overscroll back into range after pinch.
+          scrollOffsetX = clampScrollX(scrollOffsetX)
+          scrollOffset = clampScrollY(scrollOffset)
+          invalidate()
+          emitVisiblePage()
+        }
+      },
+    ).also {
+      // Critical: disable double-tap-drag zoom. After double-tap, one finger must pan only.
+      it.isQuickScaleEnabled = false
+    }
+
+  private val gestureDetector =
+    GestureDetector(
+      context,
+      object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+          if (zoomAnimator?.isRunning == true) return false
+          // Sighted taps never enter reading mode — that is TalkBack ACTION_CLICK only.
+          // In reading mode, tap focuses the paragraph under the finger.
+          if (readingMode) {
+            handleReadingTap(e.x, e.y)
+            return true
+          }
+          return false
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+          // TalkBack owns double-tap-to-activate; don't steal it for zoom.
+          if (!enableDoubleTapZoom || isTouchExplorationEnabled()) return false
+          // Abort any in-progress pinch so the animated toggle owns the scale.
+          scaling = false
+          dragging = false
+          animateToggleZoom(e.x, e.y)
+          return true
+        }
+
+        override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+          // Consume follow-up events after double-tap so they don't start a drag-zoom.
+          return true
+        }
+
+        override fun onScroll(
+          e1: MotionEvent?,
+          e2: MotionEvent,
+          distanceX: Float,
+          distanceY: Float,
+        ): Boolean {
+          // Pan is handled in onTouchEvent for both axes when zoomed.
+          return false
+        }
+      },
+    ).also { it.setIsLongpressEnabled(false) }
 
   fun setPages(
     bitmaps: List<Bitmap>,
@@ -73,7 +180,12 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
     pageHeights = heights
     textBlocks = blocks
     contentHeight = heights.sum()
+    cancelZoomAnimation()
     scrollOffset = 0
+    scrollOffsetX = 0
+    zoomScale = MIN_ZOOM
+    scaling = false
+    dragging = false
     scroller.forceFinished(true)
     readingMode = false
     a11yFocusedVirtualId = AccessibilityNodeProviderCompat.HOST_VIEW_ID
@@ -248,9 +360,127 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
     for (i in 0 until index) {
       offset += pageHeights[i]
     }
-    scrollOffset = clampScroll(offset)
+    scrollOffset = clampScrollY((offset * currentZoom()).roundToInt())
     invalidate()
     emitVisiblePage()
+  }
+
+  private fun currentZoom(): Float {
+    val z = zoomScale
+    return if (z.isFinite() && z >= MIN_ZOOM) z.coerceIn(MIN_ZOOM, MAX_ZOOM) else MIN_ZOOM
+  }
+
+  private fun cancelZoomAnimation() {
+    zoomAnimator?.cancel()
+    zoomAnimator = null
+    zoomScale = currentZoom()
+  }
+
+  private fun animateToggleZoom(focusX: Float, focusY: Float) {
+    if (pages.isEmpty() || width <= 0 || height <= 0) return
+    if (!focusX.isFinite() || !focusY.isFinite()) return
+
+    val start = currentZoom()
+    val target =
+      if (start > MIN_ZOOM * 1.05f) {
+        MIN_ZOOM
+      } else {
+        DOUBLE_TAP_ZOOM
+      }
+    if (abs(target - start) < 0.001f) return
+
+    // Freeze the tapped content point so the animation stays anchored.
+    val contentX = (scrollOffsetX + focusX) / start
+    val contentY = (scrollOffset + focusY) / start
+    if (!contentX.isFinite() || !contentY.isFinite()) return
+
+    cancelZoomAnimation()
+    scroller.forceFinished(true)
+    parent?.requestDisallowInterceptTouchEvent(true)
+
+    zoomAnimator =
+      ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = ZOOM_ANIM_MS
+        interpolator = DecelerateInterpolator()
+        addUpdateListener { anim ->
+          if (!isAttachedToWindow || pages.isEmpty()) return@addUpdateListener
+          val t = (anim.animatedValue as Float).coerceIn(0f, 1f)
+          val scale = (start + (target - start) * t).coerceIn(MIN_ZOOM, MAX_ZOOM)
+          if (!scale.isFinite()) return@addUpdateListener
+          zoomScale = scale
+          val nextX = (contentX * scale - focusX)
+          val nextY = (contentY * scale - focusY)
+          if (!nextX.isFinite() || !nextY.isFinite()) return@addUpdateListener
+          scrollOffsetX = clampScrollX(nextX.roundToInt())
+          scrollOffset = clampScrollY(nextY.roundToInt())
+          invalidate()
+        }
+        addListener(
+          object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+              zoomAnimator = null
+              zoomScale = currentZoom()
+              scrollOffsetX = clampScrollX(scrollOffsetX)
+              scrollOffset = clampScrollY(scrollOffset)
+              parent?.requestDisallowInterceptTouchEvent(false)
+              invalidate()
+              emitVisiblePage()
+            }
+
+            override fun onAnimationCancel(animation: Animator) {
+              zoomAnimator = null
+              zoomScale = currentZoom()
+              parent?.requestDisallowInterceptTouchEvent(false)
+            }
+          },
+        )
+        start()
+      }
+  }
+
+  /** Zoom around a focus point in view coordinates, keeping that content under the fingers. */
+  private fun applyZoom(
+    focusX: Float,
+    focusY: Float,
+    rawScale: Float,
+    emitPage: Boolean = true,
+  ) {
+    if (pages.isEmpty() || width <= 0 || height <= 0) return
+    if (!focusX.isFinite() || !focusY.isFinite() || !rawScale.isFinite()) return
+
+    val safeCurrent = currentZoom()
+    val next = rawScale.coerceIn(MIN_ZOOM, MAX_ZOOM)
+    if (!next.isFinite() || abs(next - safeCurrent) < 0.001f) return
+
+    val contentX = (scrollOffsetX + focusX) / safeCurrent
+    val contentY = (scrollOffset + focusY) / safeCurrent
+    if (!contentX.isFinite() || !contentY.isFinite()) return
+
+    val nextX = contentX * next - focusX
+    val nextY = contentY * next - focusY
+    if (!nextX.isFinite() || !nextY.isFinite()) return
+
+    zoomScale = next
+    scrollOffsetX = clampScrollX(nextX.roundToInt())
+    scrollOffset = clampScrollY(nextY.roundToInt())
+    scroller.forceFinished(true)
+    invalidate()
+    if (emitPage) {
+      emitVisiblePage()
+    }
+  }
+
+  /**
+   * Touch taps must not call [performClick] / enter reading mode.
+   * Reading mode is entered only via TalkBack ACTION_CLICK (gateway).
+   * Otherwise double-tap-to-zoom races reading-mode and can crash.
+   */
+  private fun handleReadingTap(x: Float, y: Float) {
+    if (!readingMode) return
+    val id = virtualViewAt(x.toInt(), y.toInt())
+    if (id >= 0) {
+      focusVirtualNode(id)
+    }
   }
 
   private fun pageOffsetY(pageIndex: Int): Int {
@@ -265,8 +495,11 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
     if (textBlocks.isNotEmpty()) {
       if (index !in textBlocks.indices) return
       val block = textBlocks[index]
-      val absoluteTop = pageOffsetY(block.pageIndex) + block.boundsInPage.top.toInt()
-      val absoluteBottom = pageOffsetY(block.pageIndex) + block.boundsInPage.bottom.toInt()
+      val scale = currentZoom()
+      val absoluteTop =
+        ((pageOffsetY(block.pageIndex) + block.boundsInPage.top) * scale).roundToInt()
+      val absoluteBottom =
+        ((pageOffsetY(block.pageIndex) + block.boundsInPage.bottom) * scale).roundToInt()
       // Only scroll when the block is outside the visible viewport.
       val viewTop = scrollOffset
       val viewBottom = scrollOffset + height
@@ -274,7 +507,7 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
         invalidate()
         return
       }
-      scrollOffset = clampScroll(absoluteTop - height / 5)
+      scrollOffset = clampScrollY(absoluteTop - height / 5)
       invalidate()
       emitVisiblePage()
       return
@@ -344,19 +577,20 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
     var rawLeft: Int
     var rawRight: Int
 
+    val scale = currentZoom()
     if (textBlocks.isNotEmpty()) {
       val block = textBlocks[index]
-      val pageTop = pageOffsetY(block.pageIndex) - scrollOffset
-      rawTop = pageTop + block.boundsInPage.top.toInt()
-      rawBottom = pageTop + block.boundsInPage.bottom.toInt()
-      rawLeft = block.boundsInPage.left.toInt()
-      rawRight = block.boundsInPage.right.toInt()
+      val pageTop = pageOffsetY(block.pageIndex) * scale - scrollOffset
+      rawTop = (pageTop + block.boundsInPage.top * scale).roundToInt()
+      rawBottom = (pageTop + block.boundsInPage.bottom * scale).roundToInt()
+      rawLeft = (block.boundsInPage.left * scale - scrollOffsetX).roundToInt()
+      rawRight = (block.boundsInPage.right * scale - scrollOffsetX).roundToInt()
     } else {
-      val y = pageOffsetY(index) - scrollOffset
+      val y = (pageOffsetY(index) * scale - scrollOffset).roundToInt()
       rawTop = y
-      rawBottom = y + pageHeights[index]
-      rawLeft = 0
-      rawRight = viewW
+      rawBottom = y + (pageHeights[index] * scale).roundToInt()
+      rawLeft = -scrollOffsetX
+      rawRight = (viewW * scale).roundToInt() - scrollOffsetX
     }
 
     // Expand so the focus stroke sits around the glyphs, not on top of them.
@@ -364,6 +598,16 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
     rawRight += padX
     rawTop -= padY
     rawBottom += padY
+    if (rawBottom < rawTop) {
+      val swap = rawTop
+      rawTop = rawBottom
+      rawBottom = swap
+    }
+    if (rawRight < rawLeft) {
+      val swap = rawLeft
+      rawLeft = rawRight
+      rawRight = swap
+    }
     if (rawBottom - rawTop < minHeight) {
       val mid = (rawTop + rawBottom) / 2
       rawTop = mid - minHeight / 2
@@ -379,15 +623,15 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
       bottom = 1
     } else if (rawTop >= viewH) {
       if (forHitTest) return Rect(0, 0, 0, 0)
-      top = viewH - 1
-      bottom = viewH
+      top = (viewH - 1).coerceAtLeast(0)
+      bottom = viewH.coerceAtLeast(top + 1)
     } else {
-      top = rawTop.coerceAtLeast(0)
+      top = rawTop.coerceAtLeast(0).coerceAtMost(viewH - 1)
       bottom = rawBottom.coerceAtMost(viewH).coerceAtLeast(top + 1)
     }
-    val left = rawLeft.coerceIn(0, viewW - 1)
-    val right = rawRight.coerceIn(left + 1, viewW)
-    return Rect(left, top, right, bottom)
+    val left = rawLeft.coerceAtLeast(0).coerceAtMost((viewW - 1).coerceAtLeast(0))
+    val right = rawRight.coerceAtMost(viewW).coerceAtLeast(left + 1)
+    return Rect(left, top, right.coerceAtMost(viewW).coerceAtLeast(left + 1), bottom)
   }
 
   private inner class ReadingModeDelegate : AccessibilityDelegateCompat() {
@@ -533,21 +777,54 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
 
   override fun onDraw(canvas: Canvas) {
     canvas.drawColor(Color.WHITE)
-    if (pages.isEmpty()) return
+    if (pages.isEmpty() || width <= 0 || height <= 0) return
 
-    var y = -scrollOffset
-    for (bitmap in pages) {
-      if (y + bitmap.height >= 0 && y <= height) {
-        canvas.drawBitmap(bitmap, 0f, y.toFloat(), paint)
+    val scale = currentZoom()
+    if (!scale.isFinite() || scale <= 0f) return
+
+    // Clip to the view so scaled page draws cannot explode the HWUI layer size.
+    canvas.save()
+    try {
+      canvas.clipRect(0, 0, width, height)
+      canvas.translate(-scrollOffsetX.toFloat(), -scrollOffset.toFloat())
+      canvas.scale(scale, scale)
+
+      var y = 0f
+      val viewTop = scrollOffset / scale
+      val viewBottom = (scrollOffset + height) / scale
+      if (!viewTop.isFinite() || !viewBottom.isFinite()) {
+        canvas.restore()
+        return
       }
-      y += bitmap.height
-      if (y > height) break
+      for ((index, bitmap) in pages.withIndex()) {
+        val pageH = pageHeights.getOrNull(index)?.toFloat() ?: continue
+        val bottom = y + pageH
+        if (!bitmap.isRecycled && bottom >= viewTop && y <= viewBottom) {
+          try {
+            canvas.drawBitmap(bitmap, 0f, y, paint)
+          } catch (_: RuntimeException) {
+            // Some devices throw on oversized GPU uploads; skip the page rather than crash.
+          } catch (_: IllegalArgumentException) {
+            // Defensive: bad bitmap/state during concurrent recycle.
+          }
+        }
+        y = bottom
+        if (y > viewBottom) break
+      }
+    } finally {
+      canvas.restore()
     }
+  }
+
+  override fun onDetachedFromWindow() {
+    cancelZoomAnimation()
+    super.onDetachedFromWindow()
   }
 
   override fun computeScroll() {
     if (scroller.computeScrollOffset()) {
-      scrollOffset = scroller.currY
+      scrollOffsetX = clampScrollX(scroller.currX)
+      scrollOffset = clampScrollY(scroller.currY)
       invalidate()
       emitVisiblePage()
     }
@@ -574,6 +851,28 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (pages.isEmpty()) return false
+
+    // Ignore pan/pinch while the double-tap zoom animation is running.
+    if (zoomAnimator?.isRunning == true) {
+      when (event.actionMasked) {
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          velocityTracker?.recycle()
+          velocityTracker = null
+          dragging = false
+          scaling = false
+        }
+      }
+      return true
+    }
+
+    // Pinch zoom only (two fingers). Quick-scale is disabled on the detector.
+    val isPinch = event.pointerCount >= 2 || scaling
+    if (isPinch) {
+      scaleDetector.onTouchEvent(event)
+    } else {
+      gestureDetector.onTouchEvent(event)
+    }
+
     if (velocityTracker == null) {
       velocityTracker = VelocityTracker.obtain()
     }
@@ -582,72 +881,133 @@ private class PdfPagesView(context: android.content.Context) : View(context) {
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         if (!scroller.isFinished) scroller.abortAnimation()
+        lastX = event.x
         lastY = event.y
         dragging = false
+        scaling = false
+        return true
+      }
+      MotionEvent.ACTION_POINTER_DOWN -> {
+        dragging = false
+        // Hand off to pinch.
+        scaleDetector.onTouchEvent(event)
         return true
       }
       MotionEvent.ACTION_MOVE -> {
+        if (scaling || event.pointerCount > 1) {
+          scaleDetector.onTouchEvent(event)
+          return true
+        }
+        // Single-finger pan (gallery-style). Never change zoom here.
+        val dx = lastX - event.x
         val dy = lastY - event.y
-        if (!dragging && kotlin.math.abs(dy) > touchSlop) {
+        if (!dx.isFinite() || !dy.isFinite()) return true
+        val zoomed = currentZoom() > MIN_ZOOM * 1.01f
+        if (!dragging && (abs(dy) > touchSlop || (zoomed && abs(dx) > touchSlop))) {
           dragging = true
           parent?.requestDisallowInterceptTouchEvent(true)
         }
         if (dragging) {
-          scrollOffset = clampScroll(scrollOffset + dy.toInt())
+          scrollOffset = clampScrollY(scrollOffset + dy.roundToInt())
+          // When zoomed, pan freely on both axes like a photo viewer.
+          if (zoomed) {
+            scrollOffsetX = clampScrollX(scrollOffsetX + dx.roundToInt())
+          } else {
+            scrollOffsetX = 0
+          }
+          lastX = event.x
           lastY = event.y
           invalidate()
           emitVisiblePage()
         }
         return true
       }
+      MotionEvent.ACTION_POINTER_UP -> {
+        scaleDetector.onTouchEvent(event)
+        val index = if (event.actionIndex == 0) 1 else 0
+        if (index < event.pointerCount) {
+          lastX = event.getX(index)
+          lastY = event.getY(index)
+        }
+        dragging = false
+        return true
+      }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        if (scaling) {
+          scaleDetector.onTouchEvent(event)
+        }
         val wasDragging = dragging
-        if (wasDragging) {
+        if (wasDragging && !scaling) {
           velocityTracker?.computeCurrentVelocity(1000)
-          val velocityY = -(velocityTracker?.yVelocity ?: 0f).toInt()
+          val zoomed = currentZoom() > MIN_ZOOM * 1.01f
+          val velocityX =
+            if (zoomed) {
+              -(velocityTracker?.xVelocity ?: 0f).roundToInt()
+            } else {
+              0
+            }
+          val velocityY = -(velocityTracker?.yVelocity ?: 0f).roundToInt()
           scroller.fling(
-            0,
+            scrollOffsetX,
             scrollOffset,
-            0,
+            velocityX,
             velocityY,
             0,
+            maxScrollX(),
             0,
-            0,
-            maxScroll()
+            maxScrollY(),
           )
-          invalidate()
+          ViewCompat.postInvalidateOnAnimation(this)
+        } else if (
+          event.actionMasked == MotionEvent.ACTION_UP &&
+            !enableDoubleTapZoom &&
+            !scaling &&
+            readingMode
+        ) {
+          // Zoom off: no double-tap wait — focus paragraph under finger if reading.
+          handleReadingTap(event.x, event.y)
         }
         velocityTracker?.recycle()
         velocityTracker = null
         dragging = false
+        scaling = false
         parent?.requestDisallowInterceptTouchEvent(false)
-        if (event.actionMasked == MotionEvent.ACTION_UP && !wasDragging) {
-          when {
-            // Gateway tap → reading mode.
-            documentAccessible && !readingMode -> performClick()
-            // Reading mode: tap a paragraph to move TalkBack / a11y focus there.
-            readingMode -> {
-              val id = virtualViewAt(event.x.toInt(), event.y.toInt())
-              if (id >= 0) {
-                focusVirtualNode(id)
-              }
-            }
-          }
-        }
         return true
       }
     }
-    return super.onTouchEvent(event)
+    return true
   }
 
-  private fun maxScroll(): Int = max(0, contentHeight - height)
+  private fun maxScrollY(): Int {
+    if (height <= 0) return 0
+    val scale = currentZoom()
+    val scaled = (contentHeight.toDouble() * scale).roundToInt().coerceAtLeast(0)
+    return max(0, scaled - height)
+  }
 
-  private fun clampScroll(value: Int): Int = value.coerceIn(0, maxScroll())
+  private fun maxScrollX(): Int {
+    if (width <= 0) return 0
+    val scale = currentZoom()
+    val scaled = (width.toDouble() * scale).roundToInt().coerceAtLeast(0)
+    return max(0, scaled - width)
+  }
+
+  private fun clampScrollY(value: Int): Int {
+    val maxY = maxScrollY().coerceAtLeast(0)
+    return value.coerceIn(0, maxY)
+  }
+
+  private fun clampScrollX(value: Int): Int {
+    val maxX = maxScrollX().coerceAtLeast(0)
+    return value.coerceIn(0, maxX)
+  }
 
   private fun emitVisiblePage() {
-    if (pageHeights.isEmpty()) return
-    val anchor = scrollOffset + height / 3
-    var offset = 0
+    if (pageHeights.isEmpty() || height <= 0) return
+    val scale = currentZoom()
+    val anchor = (scrollOffset + height / 3f) / scale
+    if (!anchor.isFinite()) return
+    var offset = 0f
     var page = 1
     for (i in pageHeights.indices) {
       val next = offset + pageHeights[i]
@@ -670,10 +1030,8 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
   private val executor = Executors.newSingleThreadExecutor()
   private var loadGeneration = 0
   private var pageCount = 0
-  private var renderer: PdfRenderer? = null
-  private var fileDescriptor: ParcelFileDescriptor? = null
   private var tempFile: File? = null
-  /** Readable PDF path used for paragraph text extraction (may equal tempFile). */
+  /** Readable PDF path used for rendering + paragraph text extraction. */
   private var pdfFile: File? = null
   private var pendingRerender = false
   private var lastAccessible: Boolean = false
@@ -697,6 +1055,14 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
       pdfView.applyMessages(value)
     }
 
+  private var _enableDoubleTapZoom: Boolean = true
+  override var enableDoubleTapZoom: Boolean
+    get() = _enableDoubleTapZoom
+      set(value) {
+      _enableDoubleTapZoom = value
+      pdfView.enableDoubleTapZoom = value
+    }
+
   override var onPageChanged: ((page: Double, numberOfPages: Double) -> Unit)? = null
   override var onError: ((error: PdfError) -> Unit)? = null
   override var onAccessibilityChanged: ((isAccessible: Boolean) -> Unit)? = null
@@ -705,23 +1071,16 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
     PdfTextBlocks.ensureInitialized(context)
     pdfView.setBackgroundColor(Color.WHITE)
     pdfView.messages = _messages
+    pdfView.enableDoubleTapZoom = _enableDoubleTapZoom
     pdfView.onVisiblePageChanged = { page, numberOfPages ->
       onPageChanged?.invoke(page.toDouble(), numberOfPages.toDouble())
     }
     pdfView.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
       val widthChanged = (right - left) != (oldRight - oldLeft)
-      if (widthChanged && renderer != null && pendingRerender) {
+      if (widthChanged && pdfFile != null && pendingRerender) {
         pendingRerender = false
-        runCatching { renderer?.let { renderAllPages(it) } }
-          .onFailure { error ->
-            Log.e(TAG, "Failed to render PDF pages", error)
-            onError?.invoke(
-              PdfError(
-                message = error.message ?: messages.errorRenderFailed,
-                code = "RENDER_FAILED",
-              )
-            )
-          }
+        val file = pdfFile ?: return@addOnLayoutChangeListener
+        scheduleRender(file, loadGeneration)
       }
     }
     applyScreenReaderPolicy(false, messages.fallbackTitle)
@@ -741,31 +1100,20 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
 
         result.fold(
           onSuccess = { opened ->
-            closeRenderer()
-            renderer = opened.renderer
-            fileDescriptor = opened.descriptor
+            closeDocument()
             tempFile = opened.tempFile
             pdfFile = opened.file
             lastTitle = opened.title
             lastAccessible = opened.isAccessible
             if (pdfView.width <= 0) {
               pendingRerender = true
-              Log.d(TAG, "PDF opened (${opened.renderer.pageCount} pages); waiting for layout")
+              Log.d(TAG, "PDF opened; waiting for layout before pdfbox render")
             } else {
-              runCatching { renderAllPages(opened.renderer) }
-                .onFailure { error ->
-                  Log.e(TAG, "Failed to render PDF pages", error)
-                  onError?.invoke(
-                    PdfError(
-                      message = error.message ?: messages.errorRenderFailed,
-                      code = "RENDER_FAILED",
-                    )
-                  )
-                }
+              scheduleRender(opened.file, generation)
             }
           },
           onFailure = { error ->
-            closeRenderer()
+            closeDocument()
             pdfView.clearPages()
             pageCount = 0
             applyScreenReaderPolicy(false, messages.fallbackTitle)
@@ -778,41 +1126,76 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
     }
   }
 
+  private fun scheduleRender(file: File, generation: Int) {
+    val targetWidth =
+      pdfView.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+    executor.execute {
+      val rendered =
+        runCatching { renderAllPages(file, targetWidth) }
+      pdfView.post {
+        if (generation != loadGeneration) {
+          rendered.getOrNull()?.recycle()
+          return@post
+        }
+        rendered.fold(
+          onSuccess = { pages ->
+            applyRenderedPages(pages)
+          },
+          onFailure = { error ->
+            Log.e(TAG, "Failed to render PDF pages", error)
+            onError?.invoke(
+              PdfError(
+                message = error.message ?: messages.errorRenderFailed,
+                code = "RENDER_FAILED",
+              )
+            )
+          },
+        )
+      }
+    }
+  }
+
   private data class OpenedDocument(
-    val renderer: PdfRenderer,
-    val descriptor: ParcelFileDescriptor,
     val file: File,
     val tempFile: File?,
     val title: String,
-    val isAccessible: Boolean
+    val isAccessible: Boolean,
   ) {
     fun closeQuietly() {
-      runCatching { renderer.close() }
-      runCatching { descriptor.close() }
       tempFile?.let { runCatching { it.delete() } }
+    }
+  }
+
+  private data class RenderedPages(
+    val bitmaps: List<Bitmap>,
+    val heights: IntArray,
+    val textBlocks: List<PdfTextBlock>,
+    val readable: Boolean,
+  ) {
+    fun recycle() {
+      bitmaps.forEach { if (!it.isRecycled) it.recycle() }
     }
   }
 
   private data class MaterializedPdf(val file: File, val isTemp: Boolean)
 
   private fun resolveAndOpen(): OpenedDocument {
-    // Do not touch instance tempFile here — main-thread closeRenderer() would
-    // delete the freshly downloaded file before text extraction runs.
+    // Do not touch instance tempFile here — main-thread closeDocument() would
+    // delete the freshly downloaded file before rendering runs.
     val materialized = materializeFile()
     val file = materialized.file
     val bytes = file.readBytes()
     val isAccessible = hasStructTreeRoot(bytes)
     val title = extractTitle(bytes) ?: file.name.ifBlank { messages.fallbackTitle }
 
-    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    val renderer = PdfRenderer(descriptor)
+    // Validate the PDF opens with pdfbox (same engine used for glyphs).
+    PDDocument.load(file).use { /* ok */ }
+
     return OpenedDocument(
-      renderer = renderer,
-      descriptor = descriptor,
       file = file,
       tempFile = if (materialized.isTemp) file else null,
       title = title,
-      isAccessible = isAccessible
+      isAccessible = isAccessible,
     )
   }
 
@@ -878,46 +1261,56 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
     }
   }
 
-  private fun renderAllPages(pdfRenderer: PdfRenderer) {
-    pageCount = pdfRenderer.pageCount
-    val heights = IntArray(pageCount)
-    val bitmaps = ArrayList<Bitmap>(pageCount)
+  /**
+   * Render with pdfbox (not Android PdfRenderer). Pdfium leaves blank glyphs for
+   * Turkish letters when fonts are not embedded (typical UYAP / Word PDFs).
+   */
+  private fun renderAllPages(file: File, targetWidth: Int): RenderedPages {
+    PdfTextBlocks.ensureInitialized(context)
+    return PDDocument.load(file).use { document ->
+      val count = document.numberOfPages
+      val heights = IntArray(count)
+      val bitmaps = ArrayList<Bitmap>(count)
+      val renderer = PDFRenderer(document)
 
-    val targetWidth = pdfView.width.takeIf { it > 0 }
-      ?: context.resources.displayMetrics.widthPixels
-
-    for (index in 0 until pageCount) {
-      pdfRenderer.openPage(index).use { page ->
-        val scale = targetWidth.toFloat() / page.width.toFloat()
-        val width = targetWidth
-        val height = (page.height * scale).toInt().coerceAtLeast(1)
-        heights[index] = height
-
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(Color.WHITE)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+      for (index in 0 until count) {
+        val page = document.getPage(index)
+        val box = page.mediaBox
+        val pageWidthPt = box.width.coerceAtLeast(1f)
+        val scale = targetWidth.toFloat() / pageWidthPt
+        val raw = renderer.renderImage(index, scale, ImageType.RGB)
+        val bitmap =
+          if (raw.width == targetWidth) {
+            raw
+          } else {
+            val height =
+              (raw.height.toFloat() * targetWidth / raw.width.toFloat())
+                .roundToInt()
+                .coerceAtLeast(1)
+            val scaled = Bitmap.createScaledBitmap(raw, targetWidth, height, true)
+            if (scaled !== raw) raw.recycle()
+            scaled
+          }
+        heights[index] = bitmap.height
         bitmaps.add(bitmap)
       }
+
+      val textBlocks = PdfTextBlocks.extract(file, targetWidth, heights)
+      val readable = lastAccessible || textBlocks.isNotEmpty()
+      Log.d(
+        TAG,
+        "pdfbox rendered $count page(s) width=$targetWidth; " +
+          "${textBlocks.size} text block(s) (tagged=$lastAccessible, readable=$readable)",
+      )
+      RenderedPages(bitmaps, heights, textBlocks, readable)
     }
+  }
 
-    // Extract text for every PDF (tagged or not). Chrome-selectable text should be
-    // readable via TalkBack even without /StructTreeRoot.
-    val textBlocks =
-      pdfFile?.let { file ->
-        PdfTextBlocks.extract(file, targetWidth, heights)
-      } ?: emptyList()
-    val readable = lastAccessible || textBlocks.isNotEmpty()
-    Log.d(
-      TAG,
-      "Extracted ${textBlocks.size} text block(s) for TalkBack " +
-        "(tagged=$lastAccessible, readable=$readable)",
-    )
-
-    // Configure a11y before setPages so refreshAccessibility sees the final flags.
-    applyScreenReaderPolicy(readable, lastTitle, notifyJs = true)
-    pdfView.setPages(bitmaps, heights, textBlocks)
+  private fun applyRenderedPages(pages: RenderedPages) {
+    pageCount = pages.bitmaps.size
+    applyScreenReaderPolicy(pages.readable, lastTitle, notifyJs = true)
+    pdfView.setPages(pages.bitmaps, pages.heights, pages.textBlocks)
     onPageChanged?.invoke(1.0, pageCount.toDouble())
-    Log.d(TAG, "Rendered $pageCount page(s) at width=$targetWidth")
   }
 
   private fun applyScreenReaderPolicy(
@@ -933,12 +1326,8 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
     }
   }
 
-  private fun closeRenderer() {
-    runCatching { renderer?.close() }
-    runCatching { fileDescriptor?.close() }
+  private fun closeDocument() {
     tempFile?.let { runCatching { it.delete() } }
-    renderer = null
-    fileDescriptor = null
     tempFile = null
     pdfFile = null
   }
@@ -985,5 +1374,5 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
         .trim()
         .takeIf { it.isNotEmpty() }
     }
-  }
+      }
 }

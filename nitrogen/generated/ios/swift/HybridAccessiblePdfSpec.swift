@@ -12,6 +12,7 @@ public protocol HybridAccessiblePdfSpec_protocol: HybridObject, HybridView {
   // Properties
   var source: PdfSource { get set }
   var messages: AccessiblePdfMessages { get set }
+  var enableDoubleTapZoom: Bool { get set }
   var onPageChanged: ((_ page: Double, _ numberOfPages: Double) -> Void)? { get set }
   var onError: ((_ error: PdfError) -> Void)? { get set }
   var onAccessibilityChanged: ((_ isAccessible: Bool) -> Void)? { get set }

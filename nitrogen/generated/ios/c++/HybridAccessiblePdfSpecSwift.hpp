@@ -84,6 +84,12 @@ namespace margelo::nitro::accessiblepdf {
     inline void setMessages(const AccessiblePdfMessages& messages) noexcept override {
       _swiftPart.setMessages(std::forward<decltype(messages)>(messages));
     }
+    inline bool getEnableDoubleTapZoom() noexcept override {
+      return _swiftPart.getEnableDoubleTapZoom();
+    }
+    inline void setEnableDoubleTapZoom(bool enableDoubleTapZoom) noexcept override {
+      _swiftPart.setEnableDoubleTapZoom(std::forward<decltype(enableDoubleTapZoom)>(enableDoubleTapZoom));
+    }
     inline std::optional<std::function<void(double /* page */, double /* numberOfPages */)>> getOnPageChanged() noexcept override {
       auto __result = _swiftPart.getOnPageChanged();
       return __result;

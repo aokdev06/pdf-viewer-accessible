@@ -39,6 +39,12 @@ abstract class HybridAccessiblePdfSpec: HybridView() {
   @set:Keep
   abstract var messages: AccessiblePdfMessages
   
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
+  abstract var enableDoubleTapZoom: Boolean
+  
   abstract var onPageChanged: ((page: Double, numberOfPages: Double) -> Unit)?
   
   private var onPageChanged_cxx: Func_void_double_double?

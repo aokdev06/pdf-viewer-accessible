@@ -64,6 +64,11 @@ void JHybridAccessiblePdfStateUpdater::updateViewProps(jni::alias_ref<jni::JClas
     hybridView->setMessages(newProps->messages.get());
   }
   if (oldProps == nullptr
+        ? newProps->enableDoubleTapZoom.isProvided()
+        : !newProps->enableDoubleTapZoom.hasSameValue(oldProps->enableDoubleTapZoom)) {
+    hybridView->setEnableDoubleTapZoom(newProps->enableDoubleTapZoom.get());
+  }
+  if (oldProps == nullptr
         ? newProps->onPageChanged.isProvided()
         : !newProps->onPageChanged.hasSameValue(oldProps->onPageChanged)) {
     hybridView->setOnPageChanged(newProps->onPageChanged.get());

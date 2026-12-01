@@ -44,6 +44,11 @@ export type PdfViewerProps = {
    */
   renderActivityIndicator?: () => ReactNode;
   /**
+   * Double-tap to toggle zoom (fit ↔ ~2×, animated). Pinch-to-zoom is always on.
+   * Defaults to `true`.
+   */
+  enableDoubleTapZoom?: boolean;
+  /**
    * Fired when the visible page changes. `page` is 1-based.
    */
   onPageChanged?: (page: number, numberOfPages: number) => void;
@@ -81,6 +86,7 @@ export function PdfViewer({
   locale = 'en',
   messages: messageOverrides,
   renderActivityIndicator,
+  enableDoubleTapZoom = true,
   onPageChanged,
   onError,
   onAccessibilityChanged,
@@ -136,6 +142,7 @@ export function PdfViewer({
       <AccessiblePdfView
         source={source}
         messages={resolvedMessages}
+        enableDoubleTapZoom={enableDoubleTapZoom}
         style={StyleSheet.absoluteFill}
         onPageChanged={onPageChangedCallback}
         onError={onErrorCallback}

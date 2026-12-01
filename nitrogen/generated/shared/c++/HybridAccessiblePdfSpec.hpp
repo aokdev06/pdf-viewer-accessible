@@ -57,6 +57,8 @@ namespace margelo::nitro::accessiblepdf {
       virtual void setSource(const PdfSource& source) = 0;
       virtual AccessiblePdfMessages getMessages() = 0;
       virtual void setMessages(const AccessiblePdfMessages& messages) = 0;
+      virtual bool getEnableDoubleTapZoom() = 0;
+      virtual void setEnableDoubleTapZoom(bool enableDoubleTapZoom) = 0;
       virtual std::optional<std::function<void(double /* page */, double /* numberOfPages */)>> getOnPageChanged() = 0;
       virtual void setOnPageChanged(const std::optional<std::function<void(double /* page */, double /* numberOfPages */)>>& onPageChanged) = 0;
       virtual std::optional<std::function<void(const PdfError& /* error */)>> getOnError() = 0;

@@ -115,6 +115,7 @@ Exported helpers: `en`, `tr`, `resolveMessages`, `formatMessage`.
 | `messages`                | `Partial<AccessiblePdfMessages>`      | Overrides merged onto the locale preset                                         |
 | `style`                   | `StyleProp<ViewStyle>`                | Container style                                                                 |
 | `renderActivityIndicator` | `() => ReactNode`                     | Custom loading UI (default: `ActivityIndicator`)                                |
+| `enableDoubleTapZoom`      | `boolean`                             | Double-tap toggles zoom (fit ↔ ~2×, animated). Pinch zoom is always on. Default: `true` |
 | `onPageChanged`           | `(page, numberOfPages) => void`       | Visible page (1-based) and total pages                                          |
 | `onError`                 | `(error: { message; code? }) => void` | Load / render failures (`code` is stable English; `message` follows `messages`) |
 | `onAccessibilityChanged`  | `(isAccessible: boolean) => void`     | `true` when tagged and/or extractable text is available                         |

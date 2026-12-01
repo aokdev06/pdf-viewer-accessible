@@ -80,4 +80,33 @@ describe('PdfViewer', () => {
     expect(messages.loadingPdf).toBe('Please wait…');
     expect(messages.fallbackTitle).toBe(en.fallbackTitle);
   });
+
+  it('passes enableDoubleTapZoom (default true, overridable)', async () => {
+    mockHostProps.length = 0;
+    const { PdfViewer } = await import('../PdfViewer');
+
+    await act(async () => {
+      TestRenderer.create(
+        createElement(PdfViewer, {
+          source: { uri: 'https://example.com/a.pdf' },
+        })
+      );
+    });
+    expect(mockHostProps[mockHostProps.length - 1]!.enableDoubleTapZoom).toBe(
+      true
+    );
+
+    mockHostProps.length = 0;
+    await act(async () => {
+      TestRenderer.create(
+        createElement(PdfViewer, {
+          source: { uri: 'https://example.com/a.pdf' },
+          enableDoubleTapZoom: false,
+        })
+      );
+    });
+    expect(mockHostProps[mockHostProps.length - 1]!.enableDoubleTapZoom).toBe(
+      false
+    );
+  });
 });

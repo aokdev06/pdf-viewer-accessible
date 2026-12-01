@@ -25,6 +25,12 @@ export interface AccessiblePdfProps extends HybridViewProps {
    * Always passed from `PdfViewer` so native code never hardcodes UI copy.
    */
   messages: AccessiblePdfMessages;
+  /**
+   * When true, double-tapping the PDF toggles zoom (fit ↔ ~2×, animated).
+   * Pinch-to-zoom works regardless. Ignored while VoiceOver / TalkBack
+   * exploration owns the gesture.
+   */
+  enableDoubleTapZoom: boolean;
   onPageChanged?: (page: number, numberOfPages: number) => void;
   onError?: (error: PdfError) => void;
   /**

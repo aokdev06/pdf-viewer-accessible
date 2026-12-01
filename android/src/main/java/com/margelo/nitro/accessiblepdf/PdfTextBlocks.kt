@@ -4,6 +4,7 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import android.util.Log
+import com.tom_roush.pdfbox.android.PDFBoxConfig
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.contentstream.PDFGraphicsStreamEngine
 import com.tom_roush.pdfbox.cos.COSName
@@ -12,6 +13,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.documentinterchange.logicalstructure.PDStructureElement
 import com.tom_roush.pdfbox.pdmodel.documentinterchange.logicalstructure.PDStructureNode
 import com.tom_roush.pdfbox.pdmodel.documentinterchange.markedcontent.PDMarkedContent
+import com.tom_roush.pdfbox.pdmodel.font.FontMappers
 import com.tom_roush.pdfbox.pdmodel.graphics.PDXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImage
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
@@ -49,8 +51,62 @@ internal object PdfTextBlocks {
     if (pdfBoxReady) return
     synchronized(this) {
       if (pdfBoxReady) return
+      // Scan /system/fonts so non-embedded Times/Arial (common in UYAP PDFs)
+      // can substitute to Noto/Roboto which include Turkish glyphs. PdfRenderer's
+      // Pdfium fallback often draws blank boxes for İ/Ğ/Ş/ı/…
+      PDFBoxConfig.setFontLoadLevel(PDFBoxConfig.FontLoadLevel.FULL)
       PDFBoxResourceLoader.init(context.applicationContext)
+      installTurkishCapableFontSubstitutes()
       pdfBoxReady = true
+    }
+  }
+
+  /**
+   * Map common desktop font names to system fonts that cover Latin-Extended-A
+   * (Turkish). FontMapperImpl.addSubstitute is package-private; call via reflection.
+   */
+  private fun installTurkishCapableFontSubstitutes() {
+    val mapper = FontMappers.instance()
+    val add =
+      runCatching {
+        mapper.javaClass.getMethod("addSubstitute", String::class.java, String::class.java)
+      }.getOrNull() ?: return
+
+    val substitutes =
+      listOf(
+        "NotoSerif",
+        "NotoSerif-Regular",
+        "Noto Serif",
+        "Roboto",
+        "Roboto-Regular",
+        "SourceSansPro-Regular",
+        "DroidSans",
+      )
+    val sources =
+      listOf(
+        "TimesNewRomanPSMT",
+        "TimesNewRomanPS-BoldMT",
+        "TimesNewRomanPS-ItalicMT",
+        "TimesNewRomanPS-BoldItalicMT",
+        "TimesNewRoman",
+        "TimesNewRoman,Bold",
+        "TimesNewRoman,Italic",
+        "TimesNewRoman,BoldItalic",
+        "Times-Roman",
+        "Times-Bold",
+        "Times-Italic",
+        "Times-BoldItalic",
+        "ArialMT",
+        "Arial",
+        "Arial,Bold",
+        "Helvetica",
+        "Consolas",
+        "CourierNewPSMT",
+      )
+    for (source in sources) {
+      for (replacement in substitutes) {
+        runCatching { add.invoke(mapper, source, replacement) }
+      }
     }
   }
 

@@ -110,6 +110,12 @@ using namespace margelo::nitro::accessiblepdf::views;
           : !newViewProps.messages.hasSameValue(oldViewProps->messages)) {
       swiftPart.setMessages(newViewProps.messages.get());
     }
+    // enableDoubleTapZoom: boolean
+    if (oldViewProps == nullptr
+          ? newViewProps.enableDoubleTapZoom.isProvided()
+          : !newViewProps.enableDoubleTapZoom.hasSameValue(oldViewProps->enableDoubleTapZoom)) {
+      swiftPart.setEnableDoubleTapZoom(newViewProps.enableDoubleTapZoom.get());
+    }
     // onPageChanged: optional
     if (oldViewProps == nullptr
           ? newViewProps.onPageChanged.isProvided()

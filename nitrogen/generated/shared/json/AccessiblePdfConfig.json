@@ -6,6 +6,7 @@
   "validAttributes": {
     "source": true,
     "messages": true,
+    "enableDoubleTapZoom": true,
     "onPageChanged": true,
     "onError": true,
     "onAccessibilityChanged": true,

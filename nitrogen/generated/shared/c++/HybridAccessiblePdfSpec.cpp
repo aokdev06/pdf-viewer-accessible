@@ -18,6 +18,8 @@ namespace margelo::nitro::accessiblepdf {
       prototype.registerHybridSetter("source", &HybridAccessiblePdfSpec::setSource);
       prototype.registerHybridGetter("messages", &HybridAccessiblePdfSpec::getMessages);
       prototype.registerHybridSetter("messages", &HybridAccessiblePdfSpec::setMessages);
+      prototype.registerHybridGetter("enableDoubleTapZoom", &HybridAccessiblePdfSpec::getEnableDoubleTapZoom);
+      prototype.registerHybridSetter("enableDoubleTapZoom", &HybridAccessiblePdfSpec::setEnableDoubleTapZoom);
       prototype.registerHybridGetter("onPageChanged", &HybridAccessiblePdfSpec::getOnPageChanged);
       prototype.registerHybridSetter("onPageChanged", &HybridAccessiblePdfSpec::setOnPageChanged);
       prototype.registerHybridGetter("onError", &HybridAccessiblePdfSpec::getOnError);

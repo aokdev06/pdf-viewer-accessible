@@ -143,6 +143,17 @@ open class HybridAccessiblePdfSpec_cxx {
     }
   }
   
+  public final var enableDoubleTapZoom: Bool {
+    @inline(__always)
+    get {
+      return self.__implementation.enableDoubleTapZoom
+    }
+    @inline(__always)
+    set {
+      self.__implementation.enableDoubleTapZoom = newValue
+    }
+  }
+  
   public final var onPageChanged: bridge.std__optional_std__function_void_double____page_____double____numberOfPages______ {
     @inline(__always)
     get {

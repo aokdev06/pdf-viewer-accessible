@@ -23,6 +23,7 @@ namespace margelo::nitro::accessiblepdf::views {
     react::ViewProps(context, sourceProps, rawProps, filterObjectKeys),
     source(nitro::ReactProp<PdfSource>::fromRawValue("AccessiblePdf", "source", rawProps, sourceProps.source)),
     messages(nitro::ReactProp<AccessiblePdfMessages>::fromRawValue("AccessiblePdf", "messages", rawProps, sourceProps.messages)),
+    enableDoubleTapZoom(nitro::ReactProp<bool>::fromRawValue("AccessiblePdf", "enableDoubleTapZoom", rawProps, sourceProps.enableDoubleTapZoom)),
     onPageChanged(nitro::ReactProp<std::optional<std::function<void(double /* page */, double /* numberOfPages */)>>>::fromRawValue("AccessiblePdf", "onPageChanged", rawProps, sourceProps.onPageChanged)),
     onError(nitro::ReactProp<std::optional<std::function<void(const PdfError& /* error */)>>>::fromRawValue("AccessiblePdf", "onError", rawProps, sourceProps.onError)),
     onAccessibilityChanged(nitro::ReactProp<std::optional<std::function<void(bool /* isAccessible */)>>>::fromRawValue("AccessiblePdf", "onAccessibilityChanged", rawProps, sourceProps.onAccessibilityChanged)),
@@ -36,6 +37,7 @@ namespace margelo::nitro::accessiblepdf::views {
     switch (hashString(propName)) {
       case hashString("source"): return true;
       case hashString("messages"): return true;
+      case hashString("enableDoubleTapZoom"): return true;
       case hashString("onPageChanged"): return true;
       case hashString("onError"): return true;
       case hashString("onAccessibilityChanged"): return true;

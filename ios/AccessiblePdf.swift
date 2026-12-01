@@ -24,6 +24,12 @@ class HybridAccessiblePdf : HybridAccessiblePdfSpec {
   private var readingMode = false
   private var documentTitle = MessageTemplates.defaultEn().fallbackTitle
   private var lastAccessible = false
+  private var doubleTapRecognizer: UITapGestureRecognizer?
+  private var zoomDisplayLink: CADisplayLink?
+  private var zoomAnimationStart: CFTimeInterval = 0
+  private var zoomFrom: CGFloat = 1
+  private var zoomTo: CGFloat = 1
+  private let zoomAnimationDuration: CFTimeInterval = 0.28
 
   var view: UIView { container }
 
@@ -56,6 +62,15 @@ class HybridAccessiblePdf : HybridAccessiblePdfSpec {
     }
   }
 
+  private var _enableDoubleTapZoom: Bool = true
+  var enableDoubleTapZoom: Bool {
+    get { _enableDoubleTapZoom }
+    set {
+      _enableDoubleTapZoom = newValue
+      doubleTapRecognizer?.isEnabled = newValue
+    }
+  }
+
   var onPageChanged: ((_ page: Double, _ numberOfPages: Double) -> Void)?
   var onError: ((_ error: PdfError) -> Void)?
   var onAccessibilityChanged: ((_ isAccessible: Bool) -> Void)?
@@ -67,6 +82,9 @@ class HybridAccessiblePdf : HybridAccessiblePdfSpec {
     pdfView.autoScales = true
     pdfView.displayMode = .singlePageContinuous
     pdfView.displayDirection = .vertical
+    // Pinch zoom is built into PDFView; keep a generous range like gallery apps.
+    pdfView.minScaleFactor = 0.5
+    pdfView.maxScaleFactor = 4.0
     pdfView.translatesAutoresizingMaskIntoConstraints = false
     container.addSubview(pdfView)
 
@@ -76,6 +94,15 @@ class HybridAccessiblePdf : HybridAccessiblePdfSpec {
       pdfView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
       pdfView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
     ])
+
+    let doubleTap = UITapGestureRecognizer(
+      target: self,
+      action: #selector(handleDoubleTapZoom(_:))
+    )
+    doubleTap.numberOfTapsRequired = 2
+    doubleTap.cancelsTouchesInView = false
+    pdfView.addGestureRecognizer(doubleTap)
+    doubleTapRecognizer = doubleTap
 
     pageObserver = NotificationCenter.default.addObserver(
       forName: .PDFViewPageChanged,
@@ -91,7 +118,64 @@ class HybridAccessiblePdf : HybridAccessiblePdfSpec {
     applyScreenReaderPolicy(isAccessible: false, title: messages.fallbackTitle)
   }
 
+  @objc
+  private func handleDoubleTapZoom(_ gesture: UITapGestureRecognizer) {
+    guard enableDoubleTapZoom, !UIAccessibility.isVoiceOverRunning else { return }
+    guard pdfView.document != nil else { return }
+
+    configureZoomLimits()
+    let fit = max(pdfView.scaleFactorForSizeToFit, pdfView.minScaleFactor)
+    guard fit.isFinite, fit > 0 else { return }
+
+    let zoomedIn = pdfView.scaleFactor > fit * 1.15
+    let target: CGFloat =
+      zoomedIn ? fit : min(fit * 2.0, pdfView.maxScaleFactor)
+    guard target.isFinite, abs(target - pdfView.scaleFactor) > 0.01 else { return }
+
+    // UIView.animate(scaleFactor:) is a known PDFKit crash source — interpolate manually.
+    startZoomAnimation(to: target)
+  }
+
+  private func configureZoomLimits() {
+    let fit = pdfView.scaleFactorForSizeToFit
+    guard fit.isFinite, fit > 0 else { return }
+    pdfView.minScaleFactor = fit
+    pdfView.maxScaleFactor = max(fit * 4.0, fit + 0.1)
+  }
+
+  private func startZoomAnimation(to target: CGFloat) {
+    stopZoomAnimation()
+    zoomFrom = pdfView.scaleFactor
+    zoomTo = target
+    zoomAnimationStart = CACurrentMediaTime()
+    let link = CADisplayLink(target: self, selector: #selector(handleZoomDisplayLink(_:)))
+    link.add(to: .main, forMode: .common)
+    zoomDisplayLink = link
+  }
+
+  @objc
+  private func handleZoomDisplayLink(_ link: CADisplayLink) {
+    let elapsed = CACurrentMediaTime() - zoomAnimationStart
+    let t = min(1, elapsed / zoomAnimationDuration)
+    // Ease-out cubic.
+    let eased = 1 - pow(1 - t, 3)
+    let scale = zoomFrom + (zoomTo - zoomFrom) * eased
+    if scale.isFinite {
+      pdfView.scaleFactor = scale
+    }
+    if t >= 1 {
+      pdfView.scaleFactor = zoomTo
+      stopZoomAnimation()
+    }
+  }
+
+  private func stopZoomAnimation() {
+    zoomDisplayLink?.invalidate()
+    zoomDisplayLink = nil
+  }
+
   deinit {
+    stopZoomAnimation()
     if let pageObserver {
       NotificationCenter.default.removeObserver(pageObserver)
     }
@@ -207,6 +291,10 @@ class HybridAccessiblePdf : HybridAccessiblePdfSpec {
     // Always render visually.
     pdfView.document = document
     pdfView.layoutDocumentView()
+    // After layout, lock pinch range to fit…4× (gallery-style).
+    DispatchQueue.main.async { [weak self] in
+      self?.configureZoomLimits()
+    }
 
     let title = documentTitle(from: document, url: url)
     // Tagged PDFs or any PDF with extractable text (same as Chrome selectable text).

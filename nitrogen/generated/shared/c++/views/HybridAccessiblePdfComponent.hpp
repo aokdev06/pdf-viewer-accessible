@@ -47,6 +47,7 @@ namespace margelo::nitro::accessiblepdf::views {
   public:
     nitro::ReactProp<PdfSource> source;
     nitro::ReactProp<AccessiblePdfMessages> messages;
+    nitro::ReactProp<bool> enableDoubleTapZoom;
     nitro::ReactProp<std::optional<std::function<void(double /* page */, double /* numberOfPages */)>>> onPageChanged;
     nitro::ReactProp<std::optional<std::function<void(const PdfError& /* error */)>>> onError;
     nitro::ReactProp<std::optional<std::function<void(bool /* isAccessible */)>>> onAccessibilityChanged;
@@ -56,6 +57,7 @@ namespace margelo::nitro::accessiblepdf::views {
     bool hasSameProps(const HybridAccessiblePdfProps& other) const noexcept {
       return source.hasSameValue(other.source) &&
              messages.hasSameValue(other.messages) &&
+             enableDoubleTapZoom.hasSameValue(other.enableDoubleTapZoom) &&
              onPageChanged.hasSameValue(other.onPageChanged) &&
              onError.hasSameValue(other.onError) &&
              onAccessibilityChanged.hasSameValue(other.onAccessibilityChanged) &&
@@ -66,6 +68,7 @@ namespace margelo::nitro::accessiblepdf::views {
     bool hasAnyProvidedProps() const noexcept {
       return source.isProvided() ||
              messages.isProvided() ||
+             enableDoubleTapZoom.isProvided() ||
              onPageChanged.isProvided() ||
              onError.isProvided() ||
              onAccessibilityChanged.isProvided() ||

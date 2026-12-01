@@ -54,6 +54,8 @@ namespace margelo::nitro::accessiblepdf {
     void setSource(const PdfSource& source) override;
     AccessiblePdfMessages getMessages() override;
     void setMessages(const AccessiblePdfMessages& messages) override;
+    bool getEnableDoubleTapZoom() override;
+    void setEnableDoubleTapZoom(bool enableDoubleTapZoom) override;
     std::optional<std::function<void(double /* page */, double /* numberOfPages */)>> getOnPageChanged() override;
     void setOnPageChanged(const std::optional<std::function<void(double /* page */, double /* numberOfPages */)>>& onPageChanged) override;
     std::optional<std::function<void(const PdfError& /* error */)>> getOnError() override;
