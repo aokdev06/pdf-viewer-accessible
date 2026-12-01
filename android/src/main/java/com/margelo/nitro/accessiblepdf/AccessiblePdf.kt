@@ -8,7 +8,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.util.Log
 import android.view.GestureDetector
@@ -28,8 +30,6 @@ import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
 import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.uimanager.ThemedReactContext
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.rendering.ImageType
-import com.tom_roush.pdfbox.rendering.PDFRenderer
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
@@ -1192,7 +1192,7 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
     val isAccessible = hasStructTreeRoot(bytes)
     val title = extractTitle(bytes) ?: file.name.ifBlank { messages.fallbackTitle }
 
-    // Validate the PDF opens with pdfbox (same engine used for glyphs).
+    // Validate the PDF opens (pdfbox remains available for text extraction).
     PDDocument.load(file).use { /* ok */ }
 
     return OpenedDocument(
@@ -1266,47 +1266,48 @@ class HybridAccessiblePdf(val context: ThemedReactContext) : HybridAccessiblePdf
   }
 
   /**
-   * Render with pdfbox (not Android PdfRenderer). Pdfium leaves blank glyphs for
-   * Turkish letters when fonts are not embedded (typical UYAP / Word PDFs).
+   * Rasterize with Android PdfRenderer (Pdfium).
+   *
+   * pdfbox-android is kept for text extraction, but its clip handling fattens
+   * borders that PDFs draw as oversized fills clipped to a thin ring (common in
+   * bank receipts). Pdfium respects those clips and keeps hairlines thin.
    */
   private fun renderAllPages(file: File, targetWidth: Int): RenderedPages {
     PdfTextBlocks.ensureInitialized(context)
-    return PDDocument.load(file).use { document ->
-      val count = document.numberOfPages
-      val heights = IntArray(count)
-      val bitmaps = ArrayList<Bitmap>(count)
-      val renderer = PDFRenderer(document)
+    val pfd =
+      ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    return pfd.use { descriptor ->
+      PdfRenderer(descriptor).use { pdfRenderer ->
+        val count = pdfRenderer.pageCount
+        val heights = IntArray(count)
+        val bitmaps = ArrayList<Bitmap>(count)
 
-      for (index in 0 until count) {
-        val page = document.getPage(index)
-        val box = page.mediaBox
-        val pageWidthPt = box.width.coerceAtLeast(1f)
-        val scale = targetWidth.toFloat() / pageWidthPt
-        val raw = renderer.renderImage(index, scale, ImageType.RGB)
-        val bitmap =
-          if (raw.width == targetWidth) {
-            raw
-          } else {
+        for (index in 0 until count) {
+          pdfRenderer.openPage(index).use { page ->
+            val pageWidthPt = page.width.coerceAtLeast(1)
+            val pageHeightPt = page.height.coerceAtLeast(1)
             val height =
-              (raw.height.toFloat() * targetWidth / raw.width.toFloat())
+              (pageHeightPt.toFloat() * targetWidth / pageWidthPt.toFloat())
                 .roundToInt()
                 .coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(raw, targetWidth, height, true)
-            if (scaled !== raw) raw.recycle()
-            scaled
+            val bitmap =
+              Bitmap.createBitmap(targetWidth, height, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            heights[index] = height
+            bitmaps.add(bitmap)
           }
-        heights[index] = bitmap.height
-        bitmaps.add(bitmap)
-      }
+        }
 
-      val textBlocks = PdfTextBlocks.extract(file, targetWidth, heights)
-      val readable = lastAccessible || textBlocks.isNotEmpty()
-      Log.d(
-        TAG,
-        "pdfbox rendered $count page(s) width=$targetWidth; " +
-          "${textBlocks.size} text block(s) (tagged=$lastAccessible, readable=$readable)",
-      )
-      RenderedPages(bitmaps, heights, textBlocks, readable)
+        val textBlocks = PdfTextBlocks.extract(file, targetWidth, heights)
+        val readable = lastAccessible || textBlocks.isNotEmpty()
+        Log.d(
+          TAG,
+          "PdfRenderer rendered $count page(s) width=$targetWidth; " +
+            "${textBlocks.size} text block(s) (tagged=$lastAccessible, readable=$readable)",
+        )
+        RenderedPages(bitmaps, heights, textBlocks, readable)
+      }
     }
   }
 
